@@ -8,7 +8,8 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     password = serializers.CharField(
         write_only=True,
-        validators=[validate_password]
+        validators=[validate_password],
+        help_text="Password meeting the configured Django password validators.",
     )
 
     class Meta:
@@ -18,6 +19,14 @@ class RegisterSerializer(serializers.ModelSerializer):
             "full_name",
             "password",
         ]
+        extra_kwargs = {
+            "email": {
+                "help_text": "Unique account email address.",
+            },
+            "full_name": {
+                "help_text": "Display name; at least 3 non-whitespace characters.",
+            },
+        }
 
 
     def validate_full_name(self, value):
@@ -41,21 +50,33 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class VerifyOTPSerializer(serializers.Serializer):
 
-    email = serializers.EmailField()
-    code = serializers.IntegerField(min_value=100000,max_value=999999)
+    email = serializers.EmailField(
+        help_text="Email address used to register the account.",
+    )
+    code = serializers.IntegerField(
+        min_value=100000,
+        max_value=999999,
+        help_text="Six-digit verification code sent by email.",
+    )
 
 
 class LoginSerializer(serializers.Serializer):
 
-    email = serializers.EmailField()
+    email = serializers.EmailField(
+        help_text="Registered account email address.",
+    )
     password = serializers.CharField(
-        write_only=True
+        write_only=True,
+        help_text="Account password.",
     )
 
 
 class LogoutSerializer(serializers.Serializer):
 
-    refresh = serializers.CharField(write_only=True)
+    refresh = serializers.CharField(
+        write_only=True,
+        help_text="Refresh token belonging to the authenticated user.",
+    )
 
     def validate_refresh(self, value):
         try:

@@ -2,7 +2,9 @@ from rest_framework import serializers
 from ..models import TelegramBot
 
 class BotTokenSerializer(serializers.Serializer):
-    token = serializers.CharField()
+    token = serializers.CharField(
+        help_text="API token for the Telegram bot to add.",
+    )
 
 class TelegramBotSerializer(serializers.ModelSerializer):
     class Meta:
@@ -22,6 +24,11 @@ class UpdateBotSerializer(serializers.ModelSerializer):
         fields = [
             "name",
         ]
+        extra_kwargs = {
+            "name": {
+                "help_text": "Display name for this bot; 3 to 100 characters.",
+            },
+        }
 
 
     def validate_name(self, value):

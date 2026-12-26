@@ -14,6 +14,13 @@ Send the access token on protected API requests:
 Authorization: Bearer <access>
 ```
 
+## API reference
+
+Interactive API documentation is available at `/docs/` (Swagger UI) and
+`/redoc/` (ReDoc). The OpenAPI 3 schema is available at `/schema/` in YAML or
+JSON format. It describes the available methods, path and request fields,
+responses, and authentication requirements.
+
 Access tokens expire after 5 minutes. Exchange a refresh token with
 `POST /token/refresh/` using `{"refresh": "<refresh>"}`; refresh tokens rotate
 on use, so persist the newly returned refresh token securely in the Flutter

@@ -15,6 +15,17 @@ class AddCommandSerializer(serializers.ModelSerializer):
             "name",
             "description",
         ]
+        extra_kwargs = {
+            "name": {
+                "help_text": (
+                    "Command name beginning with '/'; lowercase letters, "
+                    "digits, and underscores only, up to 32 characters."
+                ),
+            },
+            "description": {
+                "help_text": "Command description; at least 5 characters.",
+            },
+        }
 
 
     def validate_name(self, value):
@@ -74,6 +85,17 @@ class UpdateCommandSerializer(serializers.ModelSerializer):
             "name",
             "description",
         ]
+        extra_kwargs = {
+            "name": {
+                "help_text": (
+                    "Command name beginning with '/'; lowercase letters, "
+                    "digits, and underscores only, up to 32 characters."
+                ),
+            },
+            "description": {
+                "help_text": "Command description; at least 5 characters.",
+            },
+        }
 
 
     def validate_name(self, value):

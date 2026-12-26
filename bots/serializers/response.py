@@ -9,6 +9,10 @@ class TelegramBotCommandResponseSerializer(serializers.ModelSerializer):
 
 class AddResponseSerializer(serializers.ModelSerializer):
 
+    text = serializers.CharField(
+        help_text="Text sent when the Telegram command is invoked; up to 4096 characters.",
+    )
+
     class Meta:
         model = CommandResponse
         fields = [
@@ -51,6 +55,10 @@ class AddResponseSerializer(serializers.ModelSerializer):
 
 
 class UpdateResponseSerializer(serializers.ModelSerializer):
+
+    text = serializers.CharField(
+        help_text="Replacement response text; up to 4096 characters.",
+    )
 
     class Meta:
         model = CommandResponse

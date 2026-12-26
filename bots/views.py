@@ -1,9 +1,16 @@
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from rest_framework.views import APIView
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated,AllowAny
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import (
+    extend_schema,
+    inline_serializer,
+    OpenApiParameter,
+    OpenApiResponse,
+)
 
 from django.conf import settings
 
@@ -14,6 +21,57 @@ from .serializers.response import (TelegramBotCommandResponseSerializer,AddRespo
 from .utils import get_bot_information
 from .models import TelegramBot, CommandResponse, BotCommand
 from .telegram import *
+
+
+message_response = inline_serializer(
+    name="BotActionResponse",
+    fields={"message": serializers.CharField()},
+)
+
+error_response = OpenApiResponse(
+    response=OpenApiTypes.OBJECT,
+    description="The operation failed; the response contains an error message.",
+)
+unauthorized_response = OpenApiResponse(
+    response=OpenApiTypes.OBJECT,
+    description="A valid JWT access token is required.",
+)
+not_found_response = OpenApiResponse(
+    response=OpenApiTypes.OBJECT,
+    description="The requested bot, command, or response was not found.",
+)
+
+bot_id_parameter = OpenApiParameter(
+    name="bot_id",
+    type=OpenApiTypes.INT,
+    location=OpenApiParameter.PATH,
+    description="ID of the Telegram bot.",
+)
+command_id_parameter = OpenApiParameter(
+    name="command_id",
+    type=OpenApiTypes.INT,
+    location=OpenApiParameter.PATH,
+    description="ID of the bot command.",
+)
+response_id_parameter = OpenApiParameter(
+    name="response_id",
+    type=OpenApiTypes.INT,
+    location=OpenApiParameter.PATH,
+    description="ID of the command response.",
+)
+
+
+class TelegramWebhookChatSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+
+
+class TelegramWebhookMessageSerializer(serializers.Serializer):
+    text = serializers.CharField(required=False)
+    chat = TelegramWebhookChatSerializer(required=False)
+
+
+class TelegramWebhookUpdateSerializer(serializers.Serializer):
+    message = TelegramWebhookMessageSerializer(required=False)
 
 
 class BaseBotMixin:
@@ -57,6 +115,26 @@ class GetTokenView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=["Bots"],
+        summary="Add a Telegram bot",
+        description=(
+            "Validates the Telegram API token and adds the bot to the "
+            "authenticated user's account. The token is never returned."
+        ),
+        request=BotTokenSerializer,
+        responses={
+            201: inline_serializer(
+                name="AddBotResponse",
+                fields={
+                    "message": serializers.CharField(),
+                    "bot": TelegramBotSerializer(),
+                },
+            ),
+            400: error_response,
+            401: unauthorized_response,
+        },
+    )
     def post(self, request):
 
         serializer = BotTokenSerializer(
@@ -138,6 +216,22 @@ class BotDetailView(BaseBotMixin,APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=["Bots"],
+        summary="Retrieve a bot and its commands",
+        parameters=[bot_id_parameter],
+        responses={
+            200: inline_serializer(
+                name="BotDetailResponse",
+                fields={
+                    "bot": TelegramBotSerializer(),
+                    "commands": TelegramBotCommandsSerializer(many=True),
+                },
+            ),
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def get(self, request, bot_id):
 
         bot = self.get_bot(bot_id)
@@ -157,6 +251,18 @@ class BotDetailView(BaseBotMixin,APIView):
             }
         )
 
+    @extend_schema(
+        tags=["Bot commands"],
+        summary="Create a command for a bot",
+        parameters=[bot_id_parameter],
+        request=AddCommandSerializer,
+        responses={
+            201: message_response,
+            400: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def post(self, request, bot_id):
 
         bot = self.get_bot(bot_id)
@@ -184,6 +290,24 @@ class BotDetailView(BaseBotMixin,APIView):
             status=status.HTTP_201_CREATED
         )
 
+    @extend_schema(
+        tags=["Bots"],
+        summary="Update a bot",
+        parameters=[bot_id_parameter],
+        request=UpdateBotSerializer(partial=True),
+        responses={
+            200: inline_serializer(
+                name="UpdateBotResponse",
+                fields={
+                    "message": serializers.CharField(),
+                    "bot": TelegramBotSerializer(),
+                },
+            ),
+            400: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def patch(self,request,bot_id):
 
         bot = self.get_bot(bot_id)
@@ -222,6 +346,17 @@ class BotDetailView(BaseBotMixin,APIView):
 
         )
 
+    @extend_schema(
+        tags=["Bots"],
+        summary="Delete a bot",
+        description="Permanently removes the bot and its commands and responses.",
+        parameters=[bot_id_parameter],
+        responses={
+            200: message_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def delete(self, request, bot_id):
 
         bot = self.get_bot(bot_id)
@@ -239,6 +374,23 @@ class BotDetailView(BaseBotMixin,APIView):
 
 class BotDeactivateView(BaseBotMixin,APIView):
     permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["Bots"],
+        summary="Deactivate and remove a bot",
+        description=(
+            "Removes the bot's Telegram commands and webhook before deleting "
+            "it from this account."
+        ),
+        parameters=[bot_id_parameter],
+        request=None,
+        responses={
+            200: message_response,
+            502: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def post(self,request,bot_id):
         bot = self.get_bot(bot_id)
 
@@ -258,6 +410,22 @@ class BotDeactivateView(BaseBotMixin,APIView):
 
 class BotSyncView(BaseBotMixin,APIView):
     permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["Bots"],
+        summary="Synchronize a bot with Telegram",
+        description=(
+            "Publishes the configured commands and webhook URL to Telegram."
+        ),
+        parameters=[bot_id_parameter],
+        request=None,
+        responses={
+            200: message_response,
+            400: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def post(self,request,bot_id):
         bot = self.get_bot(bot_id)
 
@@ -278,6 +446,24 @@ class BotCommandDetailView(BaseBotMixin,APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=["Bot commands"],
+        summary="Retrieve a command and its response",
+        parameters=[bot_id_parameter, command_id_parameter],
+        responses={
+            200: inline_serializer(
+                name="BotCommandDetailResponse",
+                fields={
+                    "command": TelegramBotCommandsSerializer(),
+                    "command_responses": TelegramBotCommandResponseSerializer(
+                        allow_null=True,
+                    ),
+                },
+            ),
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def get(self, request, bot_id, command_id):
 
         command = self.get_command(
@@ -304,6 +490,25 @@ class BotCommandDetailView(BaseBotMixin,APIView):
             }
         )
 
+    @extend_schema(
+        tags=["Command responses"],
+        summary="Create a response for a command",
+        description="Each command can have at most one response.",
+        parameters=[bot_id_parameter, command_id_parameter],
+        request=AddResponseSerializer,
+        responses={
+            201: inline_serializer(
+                name="AddCommandResponse",
+                fields={
+                    "message": serializers.CharField(),
+                    "response": TelegramBotCommandResponseSerializer(),
+                },
+            ),
+            400: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def post(self, request, bot_id, command_id):
 
         command = self.get_command(
@@ -346,6 +551,24 @@ class BotCommandDetailView(BaseBotMixin,APIView):
         )
 
 
+    @extend_schema(
+        tags=["Bot commands"],
+        summary="Update a command",
+        parameters=[bot_id_parameter, command_id_parameter],
+        request=UpdateCommandSerializer(partial=True),
+        responses={
+            200: inline_serializer(
+                name="UpdateBotCommandResponse",
+                fields={
+                    "message": serializers.CharField(),
+                    "command": TelegramBotCommandsSerializer(),
+                },
+            ),
+            400: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def patch(self, request, bot_id, command_id):
 
         command = self.get_command(
@@ -391,6 +614,16 @@ class BotCommandDetailView(BaseBotMixin,APIView):
 
         )
 
+    @extend_schema(
+        tags=["Bot commands"],
+        summary="Delete a command",
+        parameters=[bot_id_parameter, command_id_parameter],
+        responses={
+            200: message_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def delete(self, request, bot_id, command_id):
 
         command = self.get_command(
@@ -413,6 +646,23 @@ class BotCommandDetailView(BaseBotMixin,APIView):
 class CommandResponseDetailView(BaseBotMixin,APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        tags=["Command responses"],
+        summary="Retrieve a command response",
+        parameters=[
+            bot_id_parameter,
+            command_id_parameter,
+            response_id_parameter,
+        ],
+        responses={
+            200: inline_serializer(
+                name="CommandResponseDetail",
+                fields={"response": TelegramBotCommandResponseSerializer()},
+            ),
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def get(self,request,bot_id,command_id,response_id):
         response = self.get_response(
             bot_id,
@@ -431,6 +681,28 @@ class CommandResponseDetailView(BaseBotMixin,APIView):
 
         )
 
+    @extend_schema(
+        tags=["Command responses"],
+        summary="Update a command response",
+        parameters=[
+            bot_id_parameter,
+            command_id_parameter,
+            response_id_parameter,
+        ],
+        request=UpdateResponseSerializer(partial=True),
+        responses={
+            200: inline_serializer(
+                name="UpdateCommandResponseDetail",
+                fields={
+                    "message": serializers.CharField(),
+                    "response": TelegramBotCommandResponseSerializer(),
+                },
+            ),
+            400: error_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def patch(self,request,bot_id,command_id,response_id):
 
         response = self.get_response(
@@ -473,6 +745,20 @@ class CommandResponseDetailView(BaseBotMixin,APIView):
 
         )
 
+    @extend_schema(
+        tags=["Command responses"],
+        summary="Delete a command response",
+        parameters=[
+            bot_id_parameter,
+            command_id_parameter,
+            response_id_parameter,
+        ],
+        responses={
+            200: message_response,
+            401: unauthorized_response,
+            404: not_found_response,
+        },
+    )
     def delete(
             self,
             request,
@@ -504,6 +790,35 @@ class TelegramWebhookView(APIView):
 
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        tags=["Telegram webhook"],
+        summary="Receive a Telegram bot update",
+        description=(
+            "Telegram calls this endpoint. Updates without a text command, "
+            "commands for another bot, and unknown commands are acknowledged "
+            "with an empty 200 response. A matching command requires "
+            "`message.chat.id` and may trigger its configured response."
+        ),
+        parameters=[
+            OpenApiParameter(
+                name="X-Telegram-Bot-Api-Secret-Token",
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.HEADER,
+                required=True,
+                description="Secret token configured on the Telegram webhook.",
+            ),
+        ],
+        request=TelegramWebhookUpdateSerializer,
+        responses={
+            200: OpenApiResponse(description="Update acknowledged; no response body."),
+            403: OpenApiResponse(description="The webhook secret header is missing."),
+            404: OpenApiResponse(
+                response=OpenApiTypes.OBJECT,
+                description="The webhook secret does not match a configured bot.",
+            ),
+        },
+        auth=[],
+    )
     def post(self, request):
 
         secret = request.headers.get(

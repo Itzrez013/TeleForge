@@ -21,8 +21,23 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
     SpectacularRedocView,
 )
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from django.conf import settings
 from django.conf.urls.static import static
+
+
+class DocumentedSpectacularAPIView(SpectacularAPIView):
+
+    @extend_schema(
+        tags=["Documentation"],
+        summary="Retrieve the OpenAPI schema",
+        description="Returns the generated OpenAPI 3 schema for the API.",
+        responses={200: OpenApiTypes.OBJECT},
+        auth=[],
+    )
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
 
 
 urlpatterns = [
@@ -33,7 +48,7 @@ urlpatterns = [
     #!spactacular
     path(
         "schema/",
-        SpectacularAPIView.as_view(),
+        DocumentedSpectacularAPIView.as_view(),
         name="schema"
     ),
 

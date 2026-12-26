@@ -67,6 +67,15 @@ REST_FRAMEWORK = {
 
 }
 
+SPECTACULAR_SETTINGS = {
+    "TITLE": "TeleForge API",
+    "DESCRIPTION": (
+        "REST API for account authentication, Telegram bot management, "
+        "notifications, and security and privacy notices."
+    ),
+    "VERSION": "1.0.0",
+}
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
